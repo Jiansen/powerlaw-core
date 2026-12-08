@@ -1,0 +1,10 @@
+---
+description: Hard boundary rules for the public Apache-2.0 powerlaw-core repository
+alwaysApply: true
+---
+
+This repository (`powerlaw-core`) is PUBLIC (Apache-2.0).
+- NEVER introduce proprietary UI, commercial pricing, B2B consulting/training copy, cloud telemetry, or references to private repositories/customers.
+- NEVER add outbound network calls, screen recording, screenshot capture, or keylogging APIs to `src/` or `bin/`.
+- NEVER commit real user logs, `.sqlite`/`.db`/`.jsonl` files, secrets, or local `/Users/...` paths.
+- Always run `npm run ci` before completing any edit.

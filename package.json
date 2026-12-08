@@ -1,0 +1,39 @@
+{
+  "name": "powerlaw",
+  "version": "0.0.1",
+  "description": "Local-first, read-only AI workflow collector, privacy sanitizer, and MCP server for Powerlaw (https://powerlaw.app).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "homepage": "https://powerlaw.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jiansen/powerlaw-core.git"
+  },
+  "keywords": [
+    "powerlaw",
+    "mcp",
+    "ai-workflow",
+    "productivity",
+    "local-first",
+    "privacy",
+    "cli"
+  ],
+  "bin": {
+    "powerlaw": "./bin/powerlaw.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "schema/",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "guardrails": "node scripts/ci-guardrails.mjs",
+    "ci": "npm run guardrails && npm test"
+  }
+}

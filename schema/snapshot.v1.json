@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://powerlaw.app/schema/snapshot.v1.json",
+  "title": "Powerlaw Local Snapshot Contract v1",
+  "description": "Strict metadata-only snapshot emitted by powerlaw-core CLI and MCP Server. Raw prompts, source code, file contents, and personal absolute paths are forbidden.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "window_days",
+    "scope",
+    "sources",
+    "instruction_breakdown",
+    "rings",
+    "activity_context",
+    "tuneup_candidates"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "window_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["all", "work", "personal"]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "status", "session_count"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "kind": {
+            "type": "string",
+            "enum": ["local_cli", "desktop_agent", "browser_extension", "activity_monitor", "cloud_readonly"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "idle", "unobserved"]
+          },
+          "session_count": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "instruction_breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "human_direct",
+        "ai_delegated",
+        "bot_cron_or_interbot",
+        "auto_e2e_test",
+        "leverage_ratio"
+      ],
+      "properties": {
+        "human_direct": { "type": "integer", "minimum": 0 },
+        "ai_delegated": { "type": "integer", "minimum": 0 },
+        "bot_cron_or_interbot": { "type": "integer", "minimum": 0 },
+        "auto_e2e_test": { "type": "integer", "minimum": 0 },
+        "leverage_ratio": { "type": "number", "minimum": 0 }
+      }
+    },
+    "rings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leverage", "clarity", "compounding"],
+      "properties": {
+        "leverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["score", "multi_step_ratio"],
+          "properties": {
+            "score": { "type": "number", "minimum": 0, "maximum": 100 },
+            "multi_step_ratio": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "clarity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["score", "clean_convergence_ratio", "long_firefight_sessions", "zombie_automations"],
+          "properties": {
+            "score": { "type": "number", "minimum": 0, "maximum": 100 },
+            "clean_convergence_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+            "long_firefight_sessions": { "type": "integer", "minimum": 0 },
+            "zombie_automations": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "compounding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["score", "reusable_assets_touched", "active_goal_steps_verified"],
+          "properties": {
+            "score": { "type": "number", "minimum": 0, "maximum": 100 },
+            "reusable_assets_touched": { "type": "integer", "minimum": 0 },
+            "active_goal_steps_verified": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "activity_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tech_watch_categories", "human_judgment_minutes", "actionable_gap_signals"],
+      "properties": {
+        "tech_watch_categories": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "human_judgment_minutes": { "type": "integer", "minimum": 0 },
+        "actionable_gap_signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pattern_id", "occurrences", "estimated_weekly_minutes"],
+            "properties": {
+              "pattern_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "occurrences": { "type": "integer", "minimum": 1 },
+              "estimated_weekly_minutes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "tuneup_candidates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stale_skills_30d", "zombie_automations", "idle_tools_30d", "unread_wishlist_21d"],
+      "properties": {
+        "stale_skills_30d": { "type": "integer", "minimum": 0 },
+        "zombie_automations": { "type": "integer", "minimum": 0 },
+        "idle_tools_30d": { "type": "integer", "minimum": 0 },
+        "unread_wishlist_21d": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
