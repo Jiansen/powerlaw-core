@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://powerlaw.app/schema/snapshot.v1.1.json",
+  "title": "Powerlaw Local Snapshot Contract v1.1",
+  "description": "Strict metadata-only snapshot v1.1 emitted by powerlaw-core CLI and MCP Server. Carries direct-addition Three Rings with targets, 3-state day coverage, 3-beat Mission & Playbook progress, and personal-record metadata. Raw prompts, source code, file contents, and personal absolute paths are strictly forbidden.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "window_days",
+    "observed_days",
+    "timezone",
+    "scope",
+    "day_state",
+    "sources",
+    "instruction_breakdown",
+    "rings",
+    "calendar_7d",
+    "mission_state",
+    "activity_context",
+    "tuneup_candidates",
+    "personal_records"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "window_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
+    },
+    "observed_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365
+    },
+    "timezone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["all", "work", "personal"]
+    },
+    "day_state": {
+      "type": "string",
+      "enum": ["observed", "protected_rest", "source_unobserved"]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "status", "session_count", "last_seen_at"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "kind": {
+            "type": "string",
+            "enum": ["local_cli", "desktop_agent", "browser_extension", "activity_monitor", "cloud_readonly"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "idle", "disconnected", "unobserved"]
+          },
+          "session_count": { "type": "integer", "minimum": 0 },
+          "last_seen_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    },
+    "instruction_breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "human_direct",
+        "ai_delegated",
+        "bot_cron_or_interbot",
+        "auto_e2e_test",
+        "leverage_ratio"
+      ],
+      "properties": {
+        "human_direct": { "type": "integer", "minimum": 0 },
+        "ai_delegated": { "type": "integer", "minimum": 0 },
+        "bot_cron_or_interbot": { "type": "integer", "minimum": 0 },
+        "auto_e2e_test": { "type": "integer", "minimum": 0 },
+        "leverage_ratio": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "rings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["drive", "flow", "compounding"],
+      "properties": {
+        "drive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["points", "target", "ratio", "period"],
+          "properties": {
+            "points": { "type": "integer", "minimum": 0 },
+            "target": { "type": "integer", "minimum": 1 },
+            "ratio": { "type": "number", "minimum": 0 },
+            "period": { "const": "daily" }
+          }
+        },
+        "flow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["completions", "target", "ratio", "evidence_level", "long_friction_sessions", "period"],
+          "properties": {
+            "completions": { "type": "integer", "minimum": 0 },
+            "target": { "type": "integer", "minimum": 1 },
+            "ratio": { "type": "number", "minimum": 0 },
+            "evidence_level": { "type": "string", "enum": ["verified_terminal", "multi_turn_only", "insufficient"] },
+            "long_friction_sessions": { "type": "integer", "minimum": 0 },
+            "period": { "const": "daily" }
+          }
+        },
+        "compounding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["points", "target", "ratio", "explicit_asset_reuses", "new_assets_created", "period"],
+          "properties": {
+            "points": { "type": "integer", "minimum": 0 },
+            "target": { "type": "integer", "minimum": 1 },
+            "ratio": { "type": "number", "minimum": 0 },
+            "explicit_asset_reuses": { "type": "integer", "minimum": 0 },
+            "new_assets_created": { "type": "integer", "minimum": 0 },
+            "period": { "const": "weekly" }
+          }
+        }
+      }
+    },
+    "calendar_7d": {
+      "type": "array",
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "state", "drive_points"],
+        "properties": {
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "state": { "type": "string", "enum": ["observed", "protected_rest", "source_unobserved"] },
+          "drive_points": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "mission_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "move_id",
+        "recipe_version",
+        "status",
+        "consolidation_reps",
+        "consolidation_target",
+        "daily_wins_today",
+        "issued_at",
+        "expires_at",
+        "evidence_status",
+        "playbook_count"
+      ],
+      "properties": {
+        "stage": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "move_id": { "type": ["string", "null"], "maxLength": 64 },
+        "recipe_version": { "type": ["string", "null"], "maxLength": 32 },
+        "status": { "type": "string", "enum": ["probe_required", "ready", "active", "consolidated", "snoozed", "expired"] },
+        "consolidation_reps": { "type": "integer", "minimum": 0 },
+        "consolidation_target": { "type": "integer", "minimum": 1 },
+        "daily_wins_today": { "type": "integer", "minimum": 0 },
+        "issued_at": { "type": ["string", "null"], "format": "date-time" },
+        "expires_at": { "type": ["string", "null"], "format": "date-time" },
+        "evidence_status": { "type": "string", "enum": ["waiting_first", "partial", "verified", "insufficient_source"] },
+        "playbook_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "activity_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tech_watch_apps", "human_judgment_minutes", "tech_watch_minutes", "actionable_gap_signals"],
+      "properties": {
+        "tech_watch_apps": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "human_judgment_minutes": { "type": "integer", "minimum": 0 },
+        "tech_watch_minutes": { "type": "integer", "minimum": 0 },
+        "actionable_gap_signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pattern_id", "occurrences", "observed_foreground_minutes"],
+            "properties": {
+              "pattern_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "occurrences": { "type": "integer", "minimum": 1 },
+              "observed_foreground_minutes": { "type": ["integer", "null"], "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "tuneup_candidates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stale_skills_30d", "zombie_automations", "idle_tools_30d", "unread_wishlist_21d"],
+      "properties": {
+        "stale_skills_30d": { "type": ["integer", "null"], "minimum": 0 },
+        "zombie_automations": { "type": "integer", "minimum": 0 },
+        "idle_tools_30d": { "type": ["integer", "null"], "minimum": 0 },
+        "unread_wishlist_21d": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "personal_records": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "longest_verified_active_minutes",
+        "longest_span_unverified_minutes",
+        "max_single_turn_steps",
+        "max_daily_drive_points",
+        "first_move_consolidated_at"
+      ],
+      "properties": {
+        "longest_verified_active_minutes": { "type": "integer", "minimum": 0 },
+        "longest_span_unverified_minutes": { "type": "integer", "minimum": 0 },
+        "max_single_turn_steps": { "type": "integer", "minimum": 0 },
+        "max_daily_drive_points": { "type": "integer", "minimum": 0 },
+        "first_move_consolidated_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    }
+  }
+}
