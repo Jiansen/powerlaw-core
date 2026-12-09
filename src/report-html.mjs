@@ -14,6 +14,7 @@ const ringLabels = ["驱动 · 日", "顺畅 · 日", "进化 · 周"];
 const percent = (ratio) => Math.round(ratio * 100);
 const duration = (minutes) => minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
 const unknown = (value) => value === null ? "覆盖不足" : escape(value);
+const multiplier = (value) => value == null ? "覆盖不足" : `${value.toFixed(2)}x`;
 
 function copy(label, id, classes = "") {
   return `<button type="button" class="${classes}" data-copy="${id}">${label}</button>`;
@@ -115,6 +116,7 @@ function secondary({ snapshot: s, candidates, trends90d }) {
   const activity = s.activity_context;
   const pb = s.personal_records;
   const tune = s.tuneup_candidates;
+  const { action_leverage, leverage_ratio, delegation_ratio = leverage_ratio } = s.instruction_breakdown;
   const records = [
     ["最长核实活跃", duration(pb.longest_verified_active_minutes)],
     ["最长未核实跨度", duration(pb.longest_span_unverified_minutes)],
@@ -146,7 +148,8 @@ function secondary({ snapshot: s, candidates, trends90d }) {
       metrics([
         ["人手直接", s.instruction_breakdown.human_direct], ["AI 委派", s.instruction_breakdown.ai_delegated],
         ["例行巡检", s.instruction_breakdown.bot_cron_or_interbot], ["自动测试", s.instruction_breakdown.auto_e2e_test],
-        ["协作杠杆比", s.instruction_breakdown.leverage_ratio ?? "暂无工具执行信号"],
+        ["有效执行杠杆", multiplier(action_leverage)],
+        ["委派倍率", multiplier(delegation_ratio)],
       ])),
   ].join("");
 }

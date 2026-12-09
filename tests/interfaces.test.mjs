@@ -14,12 +14,22 @@ test("CLI defaults to v1.1, supports legacy scan, and emits a complete offline r
   fx.lines("sources/.codex/sessions/events.jsonl", [{
     id: "one", kind: "turn", timestamp: now, session_id: "fixture", has_attachment: true, scope: "work",
     text: "Must remain confined to the fixture",
+  }, ...["first", "second"].map((id) => ({
+    id, kind: "tool_step", timestamp: now, session_id: "fixture", turn_id: "one", status: "success", scope: "work",
+  }))]);
+  fx.lines("tuneup/usage/outputs.jsonl", [{
+    id: "verified-run", kind: "automation_run", timestamp: now, status: "success",
+    verified: true, evidence_id: "fixture-output", scope: "work",
   }]);
   const scan = fx.cli(["scan", "--scope", "work", "--window", "14", "--html", "layer0.html"]);
   assert.equal(scan.status, 0, scan.stderr);
   const s = JSON.parse(scan.stdout);
   assert.equal(validateSnapshotV11(s).ok, true);
+  assert.equal(s.instruction_breakdown.action_leverage, 10);
+  assert.equal(s.instruction_breakdown.delegation_ratio, 1);
   const html = fs.readFileSync(fx.file("layer0.html"), "utf8");
+  assert.match(html, /<dt>有效执行杠杆<\/dt><dd>10\.00x<\/dd>/);
+  assert.match(html, /<dt>委派倍率<\/dt><dd>1\.00x<\/dd>/);
   assert.doesNotMatch(html, /(?:https?:)?\/\/[^\s<>"']+|<script\s+[^>]*src\s*=|<link\b|@import\b/i);
   assert.doesNotMatch(html, /Must remain confined/);
   for (const label of ["第一拍", "第二拍", "第三拍", "3 分钟现成小例", "我的顺手招数本", "调优与归档", "活动上下文",

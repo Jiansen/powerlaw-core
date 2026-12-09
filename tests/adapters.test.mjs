@@ -223,6 +223,7 @@ test("fast-index SQLite adapters read Codex, Antigravity and Cursor indexes with
      INSERT INTO conversations VALUES ('c-1', '${privateFixtureText}', ${nowMs}, 'composer', 0);`,
   ]);
 
+  fx.write("config.json", JSON.stringify({ sourceScopes: { codex: "work" } }));
   const res = fx.scan({ persist: true, now: nowIso });
   assert.equal(res.snapshot.sources.find((s) => s.id === "codex").status, "active");
   assert.equal(res.snapshot.sources.find((s) => s.id === "antigravity").status, "active");
@@ -231,6 +232,29 @@ test("fast-index SQLite adapters read Codex, Antigravity and Cursor indexes with
   assert.equal(res.snapshot.rings.drive.points, 16); // Codex delegate (+10) + Antigravity multi-step (+5) + Cursor (+1)
   const persisted = fs.readFileSync(fx.file("state/watermark.json"), "utf8");
   assert.equal(persisted.includes(privateFixtureText) || JSON.stringify(res.snapshot).includes(privateFixtureText), false);
+
+  const scanCodex = (options = {}) => fx.scan({ now: nowIso, scope: "work", ...options }).snapshot.instruction_breakdown;
+  assert.equal(scanCodex().action_leverage, 11); // Baseline and one real delegation edge, no token-derived steps.
+  assert.equal(scanCodex().leverage_ratio, 2);
+  const oldWatermark = JSON.parse(persisted);
+  for (const cursor of Object.values(oldWatermark.sqlite)) {
+    cursor.signature = JSON.stringify(JSON.parse(cursor.signature).slice(0, 2));
+  }
+  for (const event of Object.values(oldWatermark.events)) delete event.indexEstimate;
+  fx.write("state/watermark.json", JSON.stringify(oldWatermark));
+  assert.equal(scanCodex({ persist: true }).action_leverage, 11);
+  execFileSync("sqlite3", [codexDb, "UPDATE thread_spawn_edges SET status = NULL"]);
+  assert.equal(scanCodex({ persist: true }).action_leverage, 1);
+  execFileSync("sqlite3", [codexDb, "UPDATE thread_spawn_edges SET status = 'completed'"]);
+  assert.equal(scanCodex({ persist: true }).action_leverage, 11);
+
+  fx.lines(codexPath, [
+    { id: "root", kind: "turn", timestamp: nowIso, session_id: "t-1" },
+    ...Array.from({ length: 50 }, (_, i) => ({
+      id: `step-${i}`, kind: "tool_step", timestamp: nowIso, session_id: "t-1", turn_id: "root", exit_code: 0,
+    })),
+  ]);
+  assert.equal(scanCodex({ scanMode: "full" }).action_leverage, 60);
 });
 
 test("collector plugin registry supports reversible register and dispose", () => {

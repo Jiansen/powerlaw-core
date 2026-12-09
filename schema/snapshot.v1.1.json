@@ -89,7 +89,9 @@
         "ai_delegated": { "type": "integer", "minimum": 0 },
         "bot_cron_or_interbot": { "type": "integer", "minimum": 0 },
         "auto_e2e_test": { "type": "integer", "minimum": 0 },
-        "leverage_ratio": { "type": ["number", "null"], "minimum": 0 }
+        "leverage_ratio": { "type": ["number", "null"], "minimum": 0 },
+        "action_leverage": { "type": ["number", "null"], "minimum": 0 },
+        "delegation_ratio": { "type": ["number", "null"], "minimum": 0 }
       }
     },
     "rings": {

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { bindingKey, classifyContext, hasAttachment, identifier, parseStructured, readMetadata } from "./common.mjs";
+import { bindingKey, classifyContext, eventFrom, hasAttachment, identifier, parseStructured, readMetadata } from "./common.mjs";
 import { withReadonlySqlite } from "./sqlite-readonly.mjs";
 
 const SOURCE = "codex";
@@ -57,6 +57,7 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
         firstMessage,
         parent_intent_id: row.attached_thread_parent_id || undefined,
         bucket: isSubagent ? "ai_delegated" : undefined,
+        indexEstimate: true,
       });
       if (Number(row.tokens_used) > 20000) {
         for (let step = 1; step <= 3; step++) {
@@ -69,6 +70,7 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
             timestamp: updatedMs,
             cwd: row.cwd ?? "",
             status: "success",
+            indexEstimate: true,
           });
         }
       }
@@ -100,6 +102,7 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
         timestamp: at,
         status: status === "completed" || status === "succeeded" || status === "done" || !edge.status ? "success" : status,
         verified: true,
+        indexEstimate: !edge.status,
       });
     }
 
@@ -107,10 +110,17 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
       supported: true,
       rowid: rows.length,
       commit() {
-        for (const item of metadata) parseStructured(store, SOURCE, item, config);
+        for (const item of metadata) {
+          const event = eventFrom(SOURCE, item, config);
+          if (!event) continue;
+          const record = store.data.events[event.id] ?? event;
+          if (item.indexEstimate) record.indexEstimate = true;
+          else delete record.indexEstimate;
+          store.add(event);
+        }
       },
     };
-  });
+  }, { projection: 2 });
 }
 
 export function collectCodex(store, { sourceHome, config, windowDays = 14, scanMode = "fast" }) {

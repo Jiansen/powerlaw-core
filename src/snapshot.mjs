@@ -28,12 +28,13 @@ function check(snapshot, validate) {
 
 function v1(data, legacy) {
   const { generated_at, window_days, scope, sources, instruction_breakdown, rings, tuneup_candidates, activity_context } = data;
+  const { human_direct, ai_delegated, bot_cron_or_interbot, auto_e2e_test, leverage_ratio } = instruction_breakdown;
   return check({
     schema_version: "1.0.0", generated_at, window_days, scope,
     sources: sources.map(({ id, kind, status, session_count }) => ({
       id, kind, status: status === "disconnected" ? "unobserved" : status, session_count,
     })),
-    instruction_breakdown: { ...instruction_breakdown, leverage_ratio: instruction_breakdown.leverage_ratio ?? 0 },
+    instruction_breakdown: { human_direct, ai_delegated, bot_cron_or_interbot, auto_e2e_test, leverage_ratio: leverage_ratio ?? 0 },
     rings: {
       leverage: { score: Math.min(100, 100 * rings.drive.ratio), multi_step_ratio: legacy.multiStepRatio },
       clarity: {

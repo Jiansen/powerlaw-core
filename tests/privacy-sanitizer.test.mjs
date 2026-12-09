@@ -133,3 +133,20 @@ test("v1.1 rejects unknown nested keys, leaked metadata strings, invalid enums a
   legacy.sources[0].last_seen_at = null;
   assert.equal(validateSnapshotV1(legacy).ok, false);
 });
+
+test("v1.1 accepts optional numeric or null leverage fields and rejects other values", async (t) => {
+  const { fixture } = await import("./helpers.mjs");
+  const { validateSnapshotV11 } = await import("../src/sanitizer.mjs");
+  const { snapshot, legacySnapshot } = fixture(t).scan();
+  assert.equal(snapshot.instruction_breakdown.action_leverage, null);
+  assert.equal(snapshot.instruction_breakdown.delegation_ratio, null);
+  assert.equal(validateSnapshotV1(legacySnapshot()).ok, true);
+  for (const field of ["action_leverage", "delegation_ratio"]) {
+    for (const value of [1.5, null, "1.5x", -1, NaN, Infinity, { value: 1 }]) {
+      snapshot.instruction_breakdown[field] = value;
+      assert.equal(validateSnapshotV11(snapshot).ok, value === 1.5 || value === null, `${field}: ${value}`);
+    }
+    delete snapshot.instruction_breakdown[field];
+  }
+  assert.equal(validateSnapshotV11(snapshot).ok, true);
+});

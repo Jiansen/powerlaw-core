@@ -53,11 +53,12 @@ export function openReadonlySqlite(file, { walPending = false } = {}) {
   };
 }
 
-export function withReadonlySqlite(store, file, collectFn) {
+export function withReadonlySqlite(store, file, collectFn, { projection } = {}) {
   const stamp = fileStamp(file);
   if (!stamp) return false;
   const journal = fileStamp(file + "-wal");
-  const signature = JSON.stringify([stamp, journal]);
+  const signatureFor = (db, wal) => JSON.stringify(projection ? [db, wal, projection] : [db, wal]);
+  const signature = signatureFor(stamp, journal);
   const prior = store.getSqliteCursor(file);
   if (prior?.signature === signature) return Boolean(prior.supported);
 
@@ -68,13 +69,13 @@ export function withReadonlySqlite(store, file, collectFn) {
     if (!db) return false;
     const outcome = collectFn(db);
     if (!outcome || !outcome.supported) return false;
-    const afterSignature = JSON.stringify([fileStamp(file), fileStamp(file + "-wal")]);
+    const afterSignature = signatureFor(fileStamp(file), fileStamp(file + "-wal"));
     if (afterSignature !== signature) {
       // Source was actively checkpointed mid-read; retry once on the fresh image rather than failing blind.
       db.close();
       db = null;
       const retryJournal = fileStamp(file + "-wal");
-      const retrySignature = JSON.stringify([fileStamp(file), retryJournal]);
+      const retrySignature = signatureFor(fileStamp(file), retryJournal);
       db = openReadonlySqlite(file, { walPending: Boolean(retryJournal && retryJournal[2] > 32) });
       if (!db) return false;
       const retryOutcome = collectFn(db);

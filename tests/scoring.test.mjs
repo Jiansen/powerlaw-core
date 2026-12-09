@@ -11,6 +11,84 @@ const run = (events, options = {}) => scoreEvents(events, {
 });
 const step = (id, time, fields = {}) =>
   event("tool_step", id, time, { turn_id: "root", status: "success", ...fields });
+const sessionSteps = (session, count) => Array.from({ length: count }, (_, i) =>
+  step(`step-${i}`, at(10, "11:00"), { session_id: session }));
+
+test("Action Leverage uses a 1x Q&A baseline and requires a human turn", () => {
+  assert.equal(run([]).breakdown.action_leverage, null);
+  const web = ["question", "followup", "clarification"].map((id) =>
+    event("turn", id, at(10), {}, "browser_web_ai"));
+  const browserStep = event("tool_step", "browser-tool", at(10, "10:01"), {
+    turn_id: "question", status: "success",
+  }, "browser_web_ai");
+  const breakdown = run([...web, browserStep]).breakdown;
+  assert.equal(breakdown.action_leverage, 1);
+  assert.equal(breakdown.delegation_ratio, null);
+  assert.equal(breakdown.leverage_ratio, null);
+});
+
+test("Action Leverage counts 50 solo tool steps and normalizes by human turns in the session", () => {
+  const root = event("turn", "root", at(10));
+  const steps = sessionSteps("session", 50);
+  const solo = run([root, ...steps]).breakdown;
+  assert.ok(solo.action_leverage > 1, `Expected a lift from 50 steps, got ${solo.action_leverage}`);
+  assert.equal(solo.delegation_ratio, 1);
+  assert.equal(solo.leverage_ratio, 1);
+  const followups = Array.from({ length: 4 }, (_, i) => event("turn", `followup-${i}`, at(10, `10:0${i + 1}`)));
+  assert.equal(run([root, ...followups, ...steps]).breakdown.action_leverage, 10);
+});
+
+test("Action Leverage caps a 3,621-step session and keeps one outlier from moving a typical window", () => {
+  const typical = Array.from({ length: 8 }, (_, i) => {
+    const session_id = `regular-${i}`;
+    return [event("turn", "root", at(10), { session_id }), ...sessionSteps(session_id, 4)];
+  }).flat();
+  const spike = event("turn", "root", at(10), { session_id: "spike" });
+  const long = sessionSteps("spike", 3621);
+  assert.equal(run([spike, ...long]).breakdown.action_leverage, 60);
+  assert.equal(run(typical).breakdown.action_leverage, 4);
+  assert.equal(run([...typical, spike, ...long]).breakdown.action_leverage, 4);
+});
+
+test("Action Leverage increases for distinct verified subagents and verified automation output", () => {
+  const turns = [event("turn", "root", at(10)), event("turn", "followup", at(10, "10:01"))];
+  const steps = sessionSteps("session", 12);
+  const delegate = (id, time, fields = {}) => event("delegate", id, time, {
+    parent_intent_id: "root", run_id: id, status: "success", verified: true, ...fields,
+  });
+  const automation = (id, time, fields = {}) => event("automation_run", id, time, {
+    run_id: id, evidence_id: `output-${id}`, status: "success", verified: true, ...fields,
+  }, "local_usage");
+  const children = ["child-one", "child-two", "child-three"].map((id) => delegate(id, at(10, "11:20")));
+  const outputs = ["first", "second"].map((id) => automation(id, at(10, "11:30")));
+  const solo = [...turns, ...steps];
+  const team = [...solo, ...children];
+  const combined = [...team, ...outputs];
+  assert.equal(run(solo).breakdown.action_leverage, 6);
+  assert.equal(run(team).breakdown.action_leverage, 21);
+  const breakdown = run(combined).breakdown;
+  assert.equal(breakdown.action_leverage, 29);
+  assert.equal(breakdown.ai_delegated, 1);
+  assert.equal(breakdown.delegation_ratio, 1.5);
+  assert.equal(breakdown.leverage_ratio, 1.5);
+
+  const noise = [
+    delegate("repeat", at(10, "11:21"), { run_id: "child-one" }),
+    delegate("failed-child", at(10, "11:21"), { status: "failed" }),
+    delegate("unverified-child", at(10, "11:21"), { verified: false }),
+    delegate("orphan", at(10, "11:21"), { parent_intent_id: "missing" }),
+    automation("repeat", at(10, "11:31"), { run_id: "first", evidence_id: "output-first" }),
+    automation("same-output", at(10, "11:31"), { evidence_id: "output-second" }),
+    automation("no-output", at(10, "11:31"), { evidence_id: undefined, exit_code: 0 }),
+    automation("unverified", at(10, "11:31"), { verified: false }),
+    automation("superseded", at(10, "11:31")),
+    automation("silent", at(10, "11:32"), { run_id: "superseded", status: "silent" }),
+    automation("outside-window", at(3)),
+    automation("future", at(11)),
+  ];
+  assert.equal(run([...combined, ...noise]).breakdown.action_leverage, 29);
+  assert.equal(run(outputs).breakdown.action_leverage, null);
+});
 
 test("same intent pays only the highest verified tier and settles upgrades on the evidence day", () => {
   const root = event("turn", "root", at(8), { has_attachment: true });

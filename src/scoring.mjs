@@ -4,6 +4,7 @@ const DIRECT = "human_direct";
 const DELEGATED = "ai_delegated";
 const BROWSER = "browser_web_ai";
 const terminalStatuses = new Set(["success", "failed", "cancelled"]);
+const automationResults = new Set([...terminalStatuses, "silent", "ineffective", "healthy"]);
 
 function groupBy(items, keyOf) {
   const groups = new Map();
@@ -63,10 +64,10 @@ function attachIntents(events) {
   return { groups, rootFor };
 }
 
-function latestResults(events, kind, keyOf) {
+function latestResults(events, kind, keyOf, results = terminalStatuses) {
   const latest = new Map();
   for (const event of events) {
-    if (event.kind !== kind || !terminalStatuses.has(event.status)) continue;
+    if (event.kind !== kind || !results.has(event.status)) continue;
     const key = keyOf(event);
     const previous = latest.get(key);
     if (!previous || previous.at < event.at || previous.at === event.at && event.status !== "success") {
@@ -168,7 +169,54 @@ function scoreFlow(events, today, timezone, probeId) {
   };
 }
 
-function breakdown(events, rootFor) {
+function typicalActionLeverage(samples, humanTurns) {
+  // Give each human turn its session's per-turn rate. Lower percentile ranks
+  // keep a lone high session out of the upper estimate even in small windows.
+  const medianRank = Math.floor((humanTurns - 1) * 0.5);
+  const upperRank = Math.floor((humanTurns - 1) * 0.75);
+  let seen = 0;
+  let median;
+  for (const { ratio, turns } of samples.sort((a, b) => a.ratio - b.ratio)) {
+    seen += turns;
+    if (seen > medianRank) median ??= ratio;
+    if (seen > upperRank) return (median + ratio) / 2;
+  }
+}
+
+function actionLeverage(events, groups, rootFor) {
+  const turnsBySession = groupBy(events.filter((event) => human(event) && event.session), (event) => event.session);
+  if (!turnsBySession.size) return null;
+
+  const execution = events.filter((event) => event.source !== BROWSER && !event.indexEstimate &&
+    (event.kind === "tool_step" && [DIRECT, DELEGATED].includes(event.bucket) ||
+     event.kind === "delegate" && event.bucket === DELEGATED));
+  const executionBySession = groupBy(execution, (event) => event.bucket === DIRECT
+    ? event.session : groups.get(rootFor(event))?.root.session);
+  const samples = [];
+  let humanTurns = 0;
+  for (const [session, inputs] of turnsBySession) {
+    const observed = inputs.filter((event) => !event.indexEstimate);
+    const turns = new Set((observed.length ? observed : inputs).map((event) => event.intent ?? event.id)).size;
+    const evidence = executionBySession.get(session) ?? [];
+    const steps = latestResults(evidence, "tool_step", (event) => `${event.session}:${event.step ?? event.id}`)
+      .filter((event) => event.status === "success").length;
+    const children = latestResults(evidence, "delegate", (event) => event.run ?? event.id)
+      .filter((event) => event.status === "success" && event.verified).length;
+    const units = Math.min(60, Math.max(1, steps)) + children * 10;
+    samples.push({ ratio: Math.max(1, units / turns), turns });
+    humanTurns += turns;
+  }
+
+  const runs = events.filter((event) => event.kind === "automation_run" &&
+    event.source !== BROWSER && event.bucket !== "auto_e2e_test");
+  // A successful exit needs output evidence before the run earns credit.
+  const outputs = new Set(latestResults(runs, "automation_run", (event) => event.run ?? event.id, automationResults)
+    .filter((event) => event.status === "success" && event.verified && event.evidence)
+    .map((event) => event.evidence));
+  return Number((typicalActionLeverage(samples, humanTurns) + outputs.size * 8 / humanTurns).toFixed(2));
+}
+
+function breakdown(events, groups, rootFor) {
   const counts = { human_direct: 0, ai_delegated: 0, bot_cron_or_interbot: 0, auto_e2e_test: 0 };
   const delegated = new Set();
   let executionSignals = false;
@@ -181,10 +229,13 @@ function breakdown(events, rootFor) {
       (event.kind === "tool_step" || event.kind === "delegate" || event.kind === "interval");
   }
   counts.ai_delegated = delegated.size;
+  const delegationRatio = executionSignals && counts.human_direct
+    ? Number(((counts.human_direct + counts.ai_delegated) / counts.human_direct).toFixed(2)) : null;
   return {
     ...counts,
-    leverage_ratio: executionSignals && counts.human_direct
-      ? Number(((counts.human_direct + counts.ai_delegated) / counts.human_direct).toFixed(2)) : null,
+    leverage_ratio: delegationRatio,
+    delegation_ratio: delegationRatio,
+    action_leverage: actionLeverage(events, groups, rootFor),
   };
 }
 
@@ -316,7 +367,7 @@ export function scoreEvents(events, { now, timezone, windowStart, targets = {}, 
       flow: { ...flow, target: flowTarget, ratio: flow.completions / flowTarget, period: "daily" },
       compounding: { ...compounding, target: compTarget, ratio: compounding.points / compTarget, period: "weekly" },
     },
-    breakdown: breakdown(window, rootFor),
+    breakdown: breakdown(window, groups, rootFor),
     records: personalRecords(groups, all, drive, firstMove),
     driveByDay: drive.points,
     humanDays: new Set(all.filter(human).map((event) => dayKey(event.at, timezone))),
