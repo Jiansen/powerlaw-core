@@ -28,6 +28,23 @@ jobs:
       - name: Run anti-contamination & privacy guardrails
         run: npm run guardrails
 
+      - name: Audit published npm tarball manifest & production dependency CVEs
+        run: |
+          npm audit --omit=dev --audit-level=high
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            const pack = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" }));
+            const files = pack[0]?.files?.map((f) => f.path) ?? [];
+            const allowed = /^(?:bin\/|src\/|schema\/|extension\/|LICENSE$|README\.md$|package\.json$)/;
+            const forbidden = /\.(?:map|pem|key|p12|pfx|sqlite|db|jsonl|env)$/i;
+            const bad = files.filter((p) => !allowed.test(p) || forbidden.test(p));
+            if (files.length === 0 || bad.length > 0) {
+              console.error("Forbidden or unexpected files in npm release tarball:", bad);
+              process.exit(1);
+            }
+            console.log("Verified npm release tarball clean:", files.length, "files");
+          '
+
       - name: Run unit & edge-case test suite
         run: npm test
 
