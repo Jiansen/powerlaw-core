@@ -203,7 +203,7 @@ function actionLeverage(events, groups, rootFor) {
     const children = latestResults(evidence, "delegate", (event) => event.run ?? event.id)
       .filter((event) => event.status === "success" && event.verified).length;
     const units = Math.min(60, Math.max(1, steps)) + children * 10;
-    samples.push({ ratio: Math.max(1, units / turns), turns });
+    samples.push({ ratio: Math.max(1, units / turns), turns, hasExecution: steps > 0 || children > 0 });
     humanTurns += turns;
   }
 
@@ -213,7 +213,10 @@ function actionLeverage(events, groups, rootFor) {
   const outputs = new Set(latestResults(runs, "automation_run", (event) => event.run ?? event.id, automationResults)
     .filter((event) => event.status === "success" && event.verified && event.evidence)
     .map((event) => event.evidence));
-  return Number((typicalActionLeverage(samples, humanTurns) + outputs.size * 8 / humanTurns).toFixed(2));
+  const executed = samples.filter((sample) => sample.hasExecution);
+  const cohort = executed.length > 0 ? executed : samples;
+  const cohortTurns = cohort.reduce((sum, sample) => sum + sample.turns, 0);
+  return Number((typicalActionLeverage(cohort, cohortTurns) + outputs.size * 8 / humanTurns).toFixed(2));
 }
 
 function breakdown(events, groups, rootFor) {

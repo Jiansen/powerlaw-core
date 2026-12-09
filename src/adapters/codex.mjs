@@ -92,7 +92,8 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
       if (!edge?.parent_thread_id || !edge?.child_thread_id) continue;
       const at = threadTime.get(edge.child_thread_id) ?? threadTime.get(edge.parent_thread_id);
       if (!at) continue;
-      const status = String(edge.status ?? "completed").toLowerCase();
+      const status = String(edge.status ?? "").toLowerCase();
+      const succeeded = ["completed", "succeeded", "done", "closed", "open"].includes(status);
       metadata.push({
         kind: "delegate",
         id: `edge:${edge.parent_thread_id}:${edge.child_thread_id}`,
@@ -100,7 +101,7 @@ function collectCodexFastIndex(store, root, config, windowDays = 14) {
         turn_id: `idx:${edge.parent_thread_id}`,
         run_id: edge.child_thread_id,
         timestamp: at,
-        status: status === "completed" || status === "succeeded" || status === "done" || !edge.status ? "success" : status,
+        status: succeeded || !edge.status ? "success" : status,
         verified: true,
         indexEstimate: !edge.status,
       });

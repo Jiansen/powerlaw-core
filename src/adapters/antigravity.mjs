@@ -48,7 +48,7 @@ function collectAntigravityFastIndex(store, root, config) {
         parent_intent_id: row.parent_conversation_id ? `ag:${row.parent_conversation_id}` : undefined,
         bucket: isChild ? "ai_delegated" : undefined,
       });
-      const steps = Math.min(Math.max(0, Number(row.step_count) || 0), 5);
+      const steps = Math.min(Math.max(0, Number(row.step_count) || 0), 60);
       for (let i = 1; i <= steps; i++) {
         metadata.push({
           kind: "tool_step",
