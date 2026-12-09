@@ -25,6 +25,7 @@
     "bin/",
     "src/",
     "schema/",
+    "extension/",
     "LICENSE",
     "README.md"
   ],

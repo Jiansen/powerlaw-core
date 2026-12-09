@@ -77,7 +77,7 @@ function walkFiles(dir, base = dir, acc = []) {
 export function scanContent(relPath, content) {
   const violations = [];
   const isExempt = SELF_EXEMPT_FILES.has(relPath);
-  const isRuntimeCode = relPath.startsWith("src/") || relPath.startsWith("bin/");
+  const isRuntimeCode = ["src/", "bin/", "extension/"].some((prefix) => relPath.startsWith(prefix));
 
   if (!isExempt) {
     for (const rule of FORBIDDEN_CROSS_REPO_PATTERNS) {

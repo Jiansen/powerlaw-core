@@ -1,32 +1,44 @@
 # Powerlaw Core
 
-> **Local-first, read-only AI workflow collector, privacy sanitizer, and MCP server** — the open-source foundation of [Powerlaw](https://powerlaw.app).
+Powerlaw uses local metadata to summarize AI collaboration, help practice reusable moves, and identify evidence-backed cleanup candidates. It runs offline and keeps source prompts, code, filenames, and paths out of reports.
 
-Powerlaw stands on the shoulders of the AI tools you already use (Codex, Antigravity, Cursor, Claude Code, WorkBuddy, Doubao, and web AI via a read-only extension). It helps you see your real work honestly, lighten stale tool overhead, and turn everyday AI usage into compounding leverage — **without ever uploading your prompts, code, or files**.
+## Quick start
 
-## Core Guarantees (Enforced in CI)
-
-1. **100% Local & Offline by Construction**: CI guardrails fail automatically if any outbound network call (`fetch`, `http.request`, `WebSocket`, etc.) is introduced into `src/` or `bin/`.
-2. **Zero Surveillance**: Lightweight Activity Monitor tracks foreground app metadata and co-active app pairs only — screen capture, OCR, screenshots, and keylogging APIs are strictly forbidden in CI.
-3. **100% Automated Metrics**: No manual file exports, no zip uploads, no manual checklists.
-4. **Strict Metadata-Only Contract**: Everything emitted by CLI and MCP conforms to [`schema/snapshot.v1.json`](./schema/snapshot.v1.json) (`additionalProperties: false`).
-5. **Apache 2.0 Licensed**: Transparent, enterprise-IT friendly, and extensible via MCP and community adapters.
-
-## Quick Start
-
-```bash
-npx powerlaw scan
-npx powerlaw schema
+```sh
+powerlaw scan
+powerlaw scan --window 14 --scope work --html report.html
+powerlaw scan --schema-v1
+powerlaw schema --v1.1
+powerlaw mission --start attachment_turn
+powerlaw mission --playbook
+powerlaw activity --sample
+powerlaw tuneup --list
+powerlaw mcp
 ```
 
-## Contributing & Bot-Safe CI
+The default snapshot follows [v1.1](schema/snapshot.v1.1.json). The [v1 fallback](schema/snapshot.v1.json) uses numeric zero for coverage values its schema cannot represent as unknown. The HTML report works from a local file. Its buttons copy prompts and terminal commands. Run the commands locally and regenerate the report to refresh verified progress.
 
-Every push and pull request runs `npm run ci`, which executes:
-- `npm run guardrails` — anti-contamination, zero-exfil, zero-surveillance, secret & license checks;
-- `npm test` — privacy firewall edge cases, 4-way instruction classifier tests, and negative guardrail tests.
+## Sources and privacy
 
-See [AGENTS.md](./AGENTS.md) and [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a PR.
+Powerlaw reads Codex rollouts, Claude Code project transcripts, Cursor chat metadata, and structured local records from supported Antigravity and desktop assistant directories. Cursor's SQLite reader uses the system `sqlite3` command. Unsupported formats are unobserved. Activity sampling on macOS uses the foreground application name and bundle identifier. Regular samples, such as one per minute, enable duration measurements. Other platforms report the sample as unobserved.
 
-## License
+State lives in `~/.powerlaw`. Setting `POWERLAW_HOME` also isolates ordinary adapter discovery under its `sources/` subdirectory. In `config.json` you can set `workDirs`, `personalDirs`, `sourceScopes`, and the existing `privacy.whitelistDirs` and `privacy.blacklistKeywords` filters. The work and personal views include events with the corresponding classification.
 
-Apache License 2.0 — see [LICENSE](./LICENSE).
+For Tune-up, Powerlaw discovers supported local skill, rule and automation files. Additional inventory can be declared in `tuneup/inventory.json` with an `entries` array, each entry identifying a `root`, relative `file`, `kind` and optional local `identity`. Tune-up usage metadata may be read from `tuneup/usage/`. A `usage_coverage` record with an `area` of `skills`, `tools` or `wishlist`, an observed timestamp and verified flag represents a day of evidence for that area. File age alone cannot establish inactivity. Archive with `powerlaw tuneup --archive <id> --confirm` and restore with `powerlaw tuneup --restore <archive-id>`.
+
+## Browser setup
+
+Load the packaged `extension/` directory as an unpacked extension in Chromium. Use its extension ID to register the local Native Messaging host on macOS or Linux.
+
+```sh
+powerlaw bridge --install <extension-id> --browser chrome
+powerlaw probe
+```
+
+Open a supported chat and send one turn before running the probe. The first received turn earns one Drive point. Subsequent turns in a chat marked **用当前会话练** can verify a Move. For an explicit local session binding, use `powerlaw mission --start <move-id> --session <token>`.
+
+## Verification
+
+`npm run ci` runs the repository guardrails and the isolation, scoring, mission, rollback, command and report tests.
+
+Powerlaw Core is licensed under [Apache License 2.0](LICENSE).

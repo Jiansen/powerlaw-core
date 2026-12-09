@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Powerlaw Local Turns",
+  "description": "Counts submitted chat turns and attachment presence locally.",
+  "version": "1.1.0",
+  "permissions": ["storage", "nativeMessaging", "alarms", "activeTab"],
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [{
+    "matches": [
+      "https://chatgpt.com/*", "https://claude.ai/*", "https://www.doubao.com/*", "https://doubao.com/*",
+      "https://chat.deepseek.com/*", "https://kimi.moonshot.cn/*"
+    ],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }]
+}

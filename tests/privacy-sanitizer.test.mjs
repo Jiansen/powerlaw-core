@@ -102,3 +102,34 @@ test("validateSnapshotV1 rejects unknown extra fields and leaked sensitive strin
   };
   assert.equal(validateSnapshotV1(withPathLeak).ok, false);
 });
+
+test("v1.1 rejects unknown nested keys, leaked metadata strings, invalid enums and invalid timestamps", async (t) => {
+  const { fixture } = await import("./helpers.mjs");
+  const { validateSnapshotV11 } = await import("../src/sanitizer.mjs");
+  const original = fixture(t).scan().snapshot;
+  assert.deepEqual(validateSnapshotV11(original), { ok: true, errors: [] });
+  const mutations = [
+    (s) => { s.sources[0].unknown = ["synthetic text"]; },
+    (s) => { s.rings.drive.ratio = Number.NaN; },
+    (s) => { s.mission_state.status = "made_up"; },
+    (s) => { s.generated_at = "2026-02-30T12:00:00Z"; },
+    (s) => { s.sources[0].last_seen_at = "yesterday"; },
+    (s) => { s.window_days = 366; },
+    (s) => { s.day_state = "idle"; },
+    (s) => { s.activity_context.tech_watch_apps = ["api_key=" + "SIMULATED"]; },
+    (s) => { s.activity_context.tech_watch_apps = [["", "home", "example", "files"].join("/")]; },
+    (s) => { s.activity_context.tech_watch_apps = [["C:", "Users", "example", "files"].join("\\")]; },
+    (s) => { s.sources[0].id = "arbitrary prompt text in an identifier"; },
+    (s) => { s.mission_state.move_id = "ask me anything"; },
+    (s) => { s.calendar_7d.push(original.calendar_7d[0]); },
+  ];
+  for (const mutate of mutations) {
+    const invalid = structuredClone(original);
+    mutate(invalid);
+    assert.equal(validateSnapshotV11(invalid).ok, false, JSON.stringify(invalid));
+  }
+  const legacy = fixture(t).scan().legacySnapshot();
+  assert.equal(validateSnapshotV1(legacy).ok, true);
+  legacy.sources[0].last_seen_at = null;
+  assert.equal(validateSnapshotV1(legacy).ok, false);
+});
