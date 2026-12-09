@@ -124,6 +124,7 @@ function scoreFlow(events, today, timezone, probeId) {
   for (const session of bySession.values()) {
     const targets = new Map();
     let turns = 0;
+    let toolSteps = 0;
     let errors = 0;
     let friction = false;
     let completedAt = null;
@@ -144,13 +145,14 @@ function scoreFlow(events, today, timezone, probeId) {
         if (turns === 2) secondTurnAt = date;
       }
       if (event.kind === "tool_step" && terminalStatuses.has(event.status)) {
+        if (event.status === "success") toolSteps++;
         errors = event.status === "failed" ? errors + 1 : 0;
         if (errors >= 5) {
           friction = true;
           frictionToday ||= date === today;
         }
       }
-      if (event.kind === "terminal" && event.verified && terminalStatuses.has(event.status) && turns >= 2) {
+      if (event.kind === "terminal" && event.verified && terminalStatuses.has(event.status) && (turns >= 2 || toolSteps >= 2)) {
         terminalEvidence ||= date === today;
         if (!friction && event.status === "success") completedAt ??= date;
       }
