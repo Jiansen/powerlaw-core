@@ -1,5 +1,6 @@
 import readline from "node:readline";
 import { checkScanOptions, localSnapshot } from "./snapshot.mjs";
+import { version } from "./version.mjs";
 
 const PROTOCOL = "2025-11-25";
 const SUPPORTED = new Set(["2024-11-05", "2025-03-26", "2025-06-18", PROTOCOL]);
@@ -38,7 +39,7 @@ export function mcpResponse(request, read = localSnapshot) {
     }
     return result(id, {
       protocolVersion: SUPPORTED.has(params.protocolVersion) ? params.protocolVersion : PROTOCOL,
-      capabilities: { tools: {} }, serverInfo: { name: "powerlaw", version: "0.0.1" },
+      capabilities: { tools: {} }, serverInfo: { name: "powerlaw", version },
     });
   }
   if (request.method === "ping") return result(id, {});

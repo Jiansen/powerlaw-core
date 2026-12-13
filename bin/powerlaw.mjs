@@ -7,15 +7,15 @@ import { renderReport } from "../src/report-html.mjs";
 import { serveMcp } from "../src/mcp-server.mjs";
 import { installBridge, serveBridge } from "../src/native-bridge.mjs";
 import { TuneupError } from "../src/tuneup.mjs";
+import { version } from "../src/version.mjs";
 import { StateBusyError } from "../src/watermark.mjs";
 
 const cli = fileURLToPath(import.meta.url);
-const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const output = (data) => process.stdout.write(JSON.stringify(data, null, 2) + "\n");
 
 class UsageError extends Error {}
 
-const HELP = `Powerlaw ${pkg.version} · Local Layer 0
+const HELP = `Powerlaw ${version} · Local Layer 0
 
   powerlaw scan [--window 14] [--scope all|work|personal] [--schema-v1] [--html [out.html]]
   powerlaw probe
@@ -123,7 +123,7 @@ async function main([command = "help", ...args]) {
     case "--version":
     case "-v":
       options(args, {});
-      return process.stdout.write(`powerlaw ${pkg.version}\n`);
+      return process.stdout.write(`powerlaw ${version}\n`);
     case "help":
     case "--help":
     case "-h":

@@ -122,9 +122,10 @@ export class Watermark {
     writeJson(this.file, this.data);
   }
 
-  readFile(file, parse, whole = false) {
+  readFile(file, parse, whole = false, projection) {
     const key = digest(file);
-    const previous = this.data.files[key];
+    const cursor = this.data.files[key];
+    const previous = cursor?.projection === projection ? cursor : undefined;
     let fd;
     try {
       fd = fs.openSync(file, OPEN_FILE);
@@ -153,7 +154,7 @@ export class Watermark {
         supported ||= result.supported;
       }
       this.data.files[key] = {
-        inode, size: stat.size, byteOffset: offset, lastMtimeMs: stat.mtimeMs,
+        projection, inode, size: stat.size, byteOffset: offset, lastMtimeMs: stat.mtimeMs,
         boundaryHash: tailHash(fd, offset), ctimeMs: stat.ctimeMs, supported,
       };
       return supported;
@@ -165,8 +166,9 @@ export class Watermark {
     }
   }
 
-  getFileContext(file) {
-    return this.data.files[digest(file)]?.context;
+  getFileContext(file, projection) {
+    const cursor = this.data.files[digest(file)];
+    return cursor?.projection === projection ? cursor?.context : undefined;
   }
 
   setFileContext(file, context) {

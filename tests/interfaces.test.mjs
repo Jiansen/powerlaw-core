@@ -7,6 +7,35 @@ import { activityWindows, sampleActivity, summarizeActivity } from "../src/activ
 import { validateSnapshotV1, validateSnapshotV11 } from "../src/sanitizer.mjs";
 import { at, browserTurn, fixture } from "./helpers.mjs";
 
+test("CLI reports the package version, a seven-day snapshot and structured Tune-up candidates", (t) => {
+  const fx = fixture(t);
+  const version = fx.cli(["--version"]);
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), "powerlaw 0.0.2");
+
+  fx.write("sources/.codex/automations/idle/automation.toml", "fixture");
+  fx.lines("tuneup/usage/runs.jsonl", [1, 2, 3].map((i) => ({
+    kind: "automation_run", id: `run-${i}`, asset_id: "idle", timestamp: new Date(Date.now() - i * 1000).toISOString(),
+    status: "silent", verified: true, bucket: "bot_cron_or_interbot",
+  })));
+  const result = fx.cli(["scan", "--window", "7", "--scope", "all"]);
+  assert.equal(result.status, 0, result.stderr);
+  const snapshot = JSON.parse(result.stdout);
+  assert.ok(validateSnapshotV11(snapshot).ok);
+  assert.equal(snapshot.schema_version, "1.1.0");
+  assert.equal(snapshot.window_days, 7);
+  assert.equal(snapshot.scope, "all");
+  const list = fx.cli(["tuneup", "--list"]);
+  assert.equal(list.status, 0, list.stderr);
+  const { counts, candidates } = JSON.parse(list.stdout);
+  assert.deepEqual(counts, snapshot.tuneup_candidates);
+  assert.equal(counts.zombie_automations, 1);
+  assert.equal(candidates.length, 1);
+  assert.match(candidates[0].id, /^[a-f0-9]{24}$/);
+  assert.equal(candidates[0].kind, "automation");
+  assert.equal(candidates[0].reason, "repeated_ineffective_runs");
+});
+
 test("CLI defaults to v1.1, supports legacy scan, and emits a complete offline report", (t) => {
   const fx = fixture(t);
   fx.write("config.json", JSON.stringify({ targets: { drive: 1 } }));
@@ -76,6 +105,10 @@ test("MCP stdio handles JSON-RPC lifecycle, invalid requests and all five read-o
   const lines = response.stdout.trim().split("\n").map(JSON.parse);
   assert.deepEqual(lines.map((line) => line.id), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, null, null]);
   assert.equal(lines[0].result.protocolVersion, "2025-11-25");
+  assert.deepEqual(lines[0].result.serverInfo, { name: "powerlaw", version: "0.0.2" });
+  assert.deepEqual(lines[0].result.capabilities, { tools: {} });
+  assert.ok(lines[2].result.tools.every(({ inputSchema }) =>
+    inputSchema.type === "object" && inputSchema.additionalProperties === false));
   assert.deepEqual(lines[2].result.tools.map(({ name }) => name), names);
   assert.ok(lines[2].result.tools.every(({ annotations }) => annotations.readOnlyHint === true));
   const values = lines.slice(3, 8).map(({ result }) => JSON.parse(result.content[0].text));

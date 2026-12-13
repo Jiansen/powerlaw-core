@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { readJson, Watermark } from "../src/watermark.mjs";
+import { eventFrom } from "../src/adapters/common.mjs";
 import { collectCursor } from "../src/adapters/cursor.mjs";
 import { createCollectorRegistry } from "../src/adapters/registry.mjs";
 import { at, browserTurn, fixture } from "./helpers.mjs";
@@ -189,24 +190,178 @@ test("Cursor observes committed WAL frames without changing the database or its 
   assert.deepEqual(capture(), before);
 });
 
-test("fast-index SQLite adapters read Codex, Antigravity and Cursor indexes without leaking raw text", (t) => {
-  const fx = fixture(t);
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const nowSql = nowIso.replace("T", " ").replace("Z", "123+00:00");
-
+function codexIndex(fx, nowMs) {
   const codexDb = fx.file("sources/.codex/state_5.sqlite");
   fs.mkdirSync(path.dirname(codexDb), { recursive: true });
-  execFileSync("sqlite3", [codexDb,
+  execFileSync("sqlite3", ["-batch", "-init", process.platform === "win32" ? "NUL" : "/dev/null", codexDb,
     `CREATE TABLE threads (id TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER,
       cwd TEXT, title TEXT, first_user_message TEXT, preview TEXT, has_user_event INTEGER, tokens_used INTEGER,
       archived INTEGER, attached_thread_parent_id TEXT, source TEXT, thread_source TEXT);
      CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT, status TEXT);
      INSERT INTO threads VALUES ('t-1', ${Math.floor(nowMs / 1000)}, ${Math.floor(nowMs / 1000)}, ${nowMs}, ${nowMs},
-      '/work/app', 'Build onboarding', '${privateFixtureText}', '', 0, 42000, 0, NULL, 'cli', 'cli');
-     INSERT INTO thread_spawn_edges VALUES ('t-1', 't-child', 'completed');`,
+      '/work/app', 'Build onboarding', '${privateFixtureText}', '', 1, 25001, 0, NULL, 'cli', 'cli');
+     INSERT INTO thread_spawn_edges VALUES ('t-1', 't-child', 'open');`,
   ]);
+  return codexDb;
+}
 
+test("Codex counts six JSONL messages identically with an index, without node:sqlite and without the index", (t) => {
+  const fx = fixture(t);
+  const now = new Date().setUTCHours(12, 0, 0, 0);
+  const db = codexIndex(fx, now);
+  const before = fs.readFileSync(db);
+  const message = (i) => ({
+    timestamp: now - (6 - i) * 1000, type: "event_msg",
+    payload: { type: "user_message", message: privateFixtureText, turn_id: `turn-${i}` },
+  });
+  fx.lines(codexPath, [
+    { timestamp: now - 7000, type: "session_meta", payload: { id: "t-1" } },
+    ...Array.from({ length: 6 }, (_, i) => message(i)),
+  ]);
+  // Each read starts with an empty watermark, so no branch can borrow another's results.
+  const scan = (options) => fx.scan({ now, windowDays: 7, ...options }).snapshot;
+  const indexed = scan();
+  assert.equal(indexed.instruction_breakdown.human_direct, 6);
+  assert.equal(indexed.instruction_breakdown.ai_delegated, 0);
+  assert.equal(indexed.instruction_breakdown.delegation_ratio, null);
+  assert.equal(indexed.rings.drive.points, 6);
+  assert.equal(indexed.rings.flow.completions, 0);
+  assert.equal(indexed.rings.flow.evidence_level, "insufficient");
+  assert.equal(indexed.personal_records.max_single_turn_steps, 0);
+  assert.equal(indexed.personal_records.longest_verified_active_minutes, 0);
+  assert.equal(indexed.personal_records.max_daily_drive_points, 6);
+  assert.deepEqual(scan({ scanMode: "full" }), indexed);
+  assert.deepEqual(fs.readFileSync(db), before);
+  if (typeof process.getBuiltinModule === "function") {
+    const getBuiltin = process.getBuiltinModule;
+    const mock = t.mock.method(process, "getBuiltinModule", (name) =>
+      name === "node:sqlite" ? undefined : getBuiltin(name));
+    assert.deepEqual(scan(), indexed);
+    mock.mock.restore();
+  }
+  fs.unlinkSync(db);
+  assert.deepEqual(scan({ persist: true }), indexed);
+  const events = new Watermark(fx.home).events;
+  assert.equal(events.length, 6);
+  assert.ok(events.every((event) => event.kind === "turn" && !event.verified));
+});
+
+test("Codex reads unindexed turns and explicit results incrementally even with an unchanged index", (t) => {
+  const fx = fixture(t);
+  codexIndex(fx, Date.parse(at(10)));
+  const file = fx.lines("sources/.codex/archived_sessions/rollout.jsonl", [
+    codexRow("08:00", "session_meta", { id: "other" }),
+    codexRow("08:01", "event_msg", { type: "user_message", message: "one" }),
+    codexRow("08:02", "event_msg", { type: "user_message", message: "two" }),
+  ]);
+  const scan = () => fx.scan({ persist: true }).snapshot;
+  const initial = scan();
+  assert.equal(initial.instruction_breakdown.human_direct, 2);
+  assert.equal(initial.rings.flow.evidence_level, "insufficient");
+  fs.appendFileSync(file, [
+    codexRow("08:03", "event_msg", { type: "exec_command_end", call_id: "a", exit_code: 0 }),
+    codexRow("08:04", "event_msg", { type: "task_complete" }),
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n");
+  const completed = scan();
+  assert.equal(completed.personal_records.max_single_turn_steps, 1);
+  assert.equal(completed.rings.flow.completions, 1);
+  assert.equal(completed.rings.flow.evidence_level, "verified_terminal");
+  assert.deepEqual(scan(), completed);
+});
+
+test("Codex retains simultaneous unkeyed messages and leaves unresolved waits unverified", (t) => {
+  const fx = fixture(t);
+  const messages = Array.from({ length: 6 }, (_, i) =>
+    codexRow("08:01", "event_msg", { type: "user_message", message: `sample ${i}` }));
+  const file = fx.lines(codexPath, [
+    codexRow("08:00", "session_meta", { id: "t-1" }), ...messages.slice(0, 3),
+  ]);
+  const scan = () => fx.scan({ persist: true }).snapshot;
+  assert.equal(scan().instruction_breakdown.human_direct, 3);
+  fs.appendFileSync(file, [
+    ...messages.slice(3),
+    codexRow("08:02", "event_msg", { type: "collab_wait_end", agent_statuses: { one: "open", two: null } }),
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n");
+  const result = scan();
+  assert.equal(result.instruction_breakdown.human_direct, 6);
+  assert.equal(result.rings.drive.points, 6);
+  assert.equal(result.rings.flow.evidence_level, "insufficient");
+  const waits = new Watermark(fx.home).events.filter(({ kind }) => kind === "delegate");
+  assert.equal(waits.length, 2);
+  assert.ok(waits.every((event) => !event.verified && event.status !== "success"));
+  fs.renameSync(file, file.replace("rollout", "rotated"));
+  assert.deepEqual(scan(), result);
+});
+
+test("Codex counts follow-ups within a turn once and deduplicates the mirrored user item", (t) => {
+  const fx = fixture(t);
+  fx.lines(codexPath, [
+    codexRow("08:00", "session_meta", { id: "t-1" }),
+    codexRow("08:00", "event_msg", { type: "turn_started", turn_id: "root" }),
+    codexRow("08:01", "event_msg", { type: "user_message", message: "first" }),
+    codexRow("08:01", "event_msg", { type: "item_completed", item: { type: "UserMessage", id: "mirror" } }),
+    ...Array.from({ length: 5 }, (_, i) =>
+      codexRow(`08:0${i + 2}`, "event_msg", { type: "user_message", message: `follow-up ${i}` })),
+  ]);
+  const { instruction_breakdown, rings } = fx.scan().snapshot;
+  assert.equal(instruction_breakdown.human_direct, 6);
+  assert.equal(rings.drive.points, 1); // One root intent, six distinct inputs.
+  assert.equal(rings.flow.evidence_level, "insufficient");
+});
+
+test("Codex marks estimated metadata without crediting turns, completions or records", (t) => {
+  const fx = fixture(t);
+  const base = { session_id: "t-1", timestamp: at(10), turn_id: "root" };
+  const estimate = { ...base, indexEstimate: true, verified: true, status: "success", timestamp: at(10, "10:01") };
+  fx.lines(codexPath, [
+    { ...base, kind: "turn", id: "root" },
+    { ...base, kind: "turn", id: "second", turn_id: "second" },
+    { ...estimate, kind: "turn", id: "extra" },
+    ...["a", "b", "c"].map((id) => ({ ...estimate, kind: "tool_step", id })),
+    { ...estimate, kind: "terminal", id: "done" },
+    { ...estimate, kind: "delegate", id: "child" },
+  ]);
+  const { instruction_breakdown, personal_records, rings } = fx.scan({ persist: true }).snapshot;
+  assert.equal(instruction_breakdown.human_direct, 2);
+  assert.equal(personal_records.max_single_turn_steps, 0);
+  assert.equal(personal_records.max_daily_drive_points, 2);
+  assert.equal(rings.flow.evidence_level, "insufficient");
+  assert.equal(rings.flow.completions, 0);
+  const [cursor] = Object.values(new Watermark(fx.home).data.files);
+  assert.equal(cursor.context.hasUnverifiedEstimates, true);
+});
+
+test("Codex replays unchanged rollouts after a legacy index scan even if the database is gone", (t) => {
+  const fx = fixture(t);
+  fx.lines(codexPath, [
+    { kind: "turn", session_id: "t-1", id: "real", timestamp: at(10) },
+    { kind: "tool_step", session_id: "t-1", turn_id: "real", id: "call", timestamp: at(10), exit_code: 0 },
+  ]);
+  const expected = fx.scan({ persist: true }).snapshot;
+  const old = new Watermark(fx.home);
+  for (const cursor of Object.values(old.data.files)) delete cursor.projection;
+  old.setSqliteCursor(fx.file("sources/.codex/state_5.sqlite"), { signature: "[[],null,2]", supported: true });
+  for (const [kind, id] of [["turn", "idx:t-1"], ["tool_step", "idx:t-1:step:1"],
+    ["terminal", "idx:t-1:done"], ["delegate", "edge:t-1:child"]]) {
+    const event = eventFrom("codex", {
+      kind, id, session_id: "t-1", turn_id: "idx:t-1", timestamp: at(10, "10:01"), status: "success", verified: true,
+    }, {});
+    if (kind === "turn" || kind === "tool_step") event.indexEstimate = true;
+    old.add(event);
+  }
+  old.save();
+  assert.deepEqual(fx.scan().snapshot, expected);
+  assert.deepEqual(fx.scan({ persist: true }).snapshot, expected);
+  assert.equal(new Watermark(fx.home).events.length, 2);
+});
+
+test("SQLite alone supplies no Codex activity and other indexes still work without leaking raw text", (t) => {
+  const fx = fixture(t);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const nowSql = nowIso.replace("T", " ").replace("Z", "123+00:00");
+
+  const codexDb = codexIndex(fx, nowMs);
   const agDb = fx.file("sources/.gemini/antigravity/conversation_summaries.db");
   fs.mkdirSync(path.dirname(agDb), { recursive: true });
   execFileSync("sqlite3", [agDb,
@@ -225,28 +380,25 @@ test("fast-index SQLite adapters read Codex, Antigravity and Cursor indexes with
 
   fx.write("config.json", JSON.stringify({ sourceScopes: { codex: "work" } }));
   const res = fx.scan({ persist: true, now: nowIso });
-  assert.equal(res.snapshot.sources.find((s) => s.id === "codex").status, "active");
+  assert.equal(res.snapshot.sources.find((s) => s.id === "codex").status, "unobserved");
   assert.equal(res.snapshot.sources.find((s) => s.id === "antigravity").status, "active");
   assert.equal(res.snapshot.sources.find((s) => s.id === "cursor").status, "active");
-  assert.equal(res.snapshot.instruction_breakdown.human_direct, 3);
-  assert.equal(res.snapshot.rings.drive.points, 16); // Codex delegate (+10) + Antigravity multi-step (+5) + Cursor (+1)
+  assert.equal(res.snapshot.instruction_breakdown.human_direct, 2);
+  assert.equal(res.snapshot.rings.drive.points, 6); // Antigravity multi-step (+5) + Cursor (+1)
   const persisted = fs.readFileSync(fx.file("state/watermark.json"), "utf8");
   assert.equal(persisted.includes(privateFixtureText) || JSON.stringify(res.snapshot).includes(privateFixtureText), false);
 
-  const scanCodex = (options = {}) => fx.scan({ now: nowIso, scope: "work", ...options }).snapshot.instruction_breakdown;
-  assert.equal(scanCodex().action_leverage, 11); // Baseline and one real delegation edge, no token-derived steps.
-  assert.equal(scanCodex().leverage_ratio, 2);
-  const oldWatermark = JSON.parse(persisted);
-  for (const cursor of Object.values(oldWatermark.sqlite)) {
-    cursor.signature = JSON.stringify(JSON.parse(cursor.signature).slice(0, 2));
+  const scanCodex = (options = {}) => fx.scan({ now: nowIso, scope: "work", ...options }).snapshot;
+  for (const status of ["NULL", "'completed'"]) {
+    execFileSync("sqlite3", [codexDb, `UPDATE thread_spawn_edges SET status = ${status}`]);
+    const isolated = scanCodex({ persist: true });
+    assert.equal(isolated.instruction_breakdown.human_direct, 0);
+    assert.equal(isolated.instruction_breakdown.action_leverage, null);
+    assert.equal(isolated.instruction_breakdown.leverage_ratio, null);
+    assert.equal(isolated.rings.flow.evidence_level, "insufficient");
+    assert.equal(isolated.personal_records.max_daily_drive_points, 0);
+    assert.equal(isolated.personal_records.max_single_turn_steps, 0);
   }
-  for (const event of Object.values(oldWatermark.events)) delete event.indexEstimate;
-  fx.write("state/watermark.json", JSON.stringify(oldWatermark));
-  assert.equal(scanCodex({ persist: true }).action_leverage, 11);
-  execFileSync("sqlite3", [codexDb, "UPDATE thread_spawn_edges SET status = NULL"]);
-  assert.equal(scanCodex({ persist: true }).action_leverage, 1);
-  execFileSync("sqlite3", [codexDb, "UPDATE thread_spawn_edges SET status = 'completed'"]);
-  assert.equal(scanCodex({ persist: true }).action_leverage, 11);
 
   fx.lines(codexPath, [
     { id: "root", kind: "turn", timestamp: nowIso, session_id: "t-1" },
@@ -254,7 +406,8 @@ test("fast-index SQLite adapters read Codex, Antigravity and Cursor indexes with
       id: `step-${i}`, kind: "tool_step", timestamp: nowIso, session_id: "t-1", turn_id: "root", exit_code: 0,
     })),
   ]);
-  assert.equal(scanCodex({ scanMode: "full" }).action_leverage, 60);
+  assert.equal(scanCodex().instruction_breakdown.action_leverage, 50);
+  assert.equal(scanCodex({ scanMode: "full" }).instruction_breakdown.action_leverage, 50);
 });
 
 test("collector plugin registry supports reversible register and dispose", () => {

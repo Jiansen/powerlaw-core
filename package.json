@@ -1,6 +1,6 @@
 {
   "name": "powerlaw",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Local-first, read-only AI workflow collector, privacy sanitizer, and MCP server for Powerlaw (https://powerlaw.app).",
   "license": "Apache-2.0",
   "type": "module",

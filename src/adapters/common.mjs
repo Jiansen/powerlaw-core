@@ -113,10 +113,10 @@ export function eventFrom(source, row, config, context = {}) {
   };
 }
 
-export function readMetadata(store, roots, parse, { include = (name) => /\.jsonl?$/i.test(name), depth } = {}) {
+export function readMetadata(store, roots, parse, { include = (name) => /\.jsonl?$/i.test(name), depth, projection } = {}) {
   let healthy = false;
   for (const file of [...new Set(roots.flatMap((root) => listFiles(root, include, depth)))]) {
-    let context = store.getFileContext(file) ?? {};
+    let context = store.getFileContext(file, projection) ?? {};
     const supported = store.readFile(file, (row, offset) => {
       if (offset === 0) context = {};
       const rows = Array.isArray(row) ? row : Array.isArray(row?.events) ? row.events : [row];
@@ -125,7 +125,7 @@ export function readMetadata(store, roots, parse, { include = (name) => /\.jsonl
         if (item && typeof item === "object" && !Array.isArray(item) && parse(item, context)) accepted = true;
       }
       return accepted || rows.length === 0;
-    }, file.endsWith(".json"));
+    }, file.endsWith(".json"), projection);
     store.setFileContext(file, context);
     healthy ||= supported;
   }
