@@ -110,23 +110,67 @@ function listBrainTranscriptRoots(root) {
   return logDirs;
 }
 
+function brainSessionId(file) {
+  const normalized = String(file || "").replaceAll("\\", "/");
+  const match = /\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/i.exec(normalized);
+  return match ? match[1] : null;
+}
+
+function normalizeStatus(status) {
+  const value = String(status || "").toLowerCase();
+  if (value === "error" || value === "failed") return "failed";
+  if (value === "cancelled" || value === "canceled" || value === "aborted") return "cancelled";
+  return "success";
+}
+
 export function collectAntigravity(store, { sourceHome, config, scanMode = "fast" }) {
   const root = path.join(sourceHome, ".gemini", "antigravity");
   const indexed = collectAntigravityFastIndex(store, root, config);
-  if (indexed && scanMode !== "full") return true;
 
   const roots = ["sessions", "conversations", "metadata"].map((dir) => path.join(root, dir));
   roots.push(...appRoots(sourceHome, "Antigravity").map((dir) => path.join(dir, "User", "sessions")));
-  if (!indexed || scanMode === "full") {
-    roots.push(...listBrainTranscriptRoots(root));
-  }
-  const filesHealthy = readMetadata(store, roots, (row, ctx) => {
+  roots.push(...listBrainTranscriptRoots(root));
+
+  const filesHealthy = readMetadata(store, roots, (row, ctx, file) => {
+    const at = row.timestamp ?? row.at ?? row.created_at;
+    const sessionId = row.session_id ?? row.conversation_id ?? brainSessionId(file);
+    if (row.type === "USER_INPUT") {
+      const id = row.event_id ?? row.id ?? (row.step_index != null ? `ag-step:${row.step_index}` : undefined);
+      const firstMessage = typeof row.content === "string" ? row.content : "";
+      const accepted = parseStructured(store, SOURCE, {
+        ...row, kind: "turn", id, turn_id: id, session_id: sessionId, timestamp: at, firstMessage,
+      }, config, ctx);
+      if (accepted && id) ctx.intent = id;
+      return accepted;
+    }
+    if (row.type === "PLANNER_RESPONSE") {
+      const status = normalizeStatus(row.status);
+      const stepBase = row.event_id ?? row.id ?? (row.step_index != null ? `ag-step:${row.step_index}` : undefined);
+      const calls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+      let accepted = false;
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i];
+        const callId = call?.id ?? (stepBase ? `${stepBase}:tool:${i}` : undefined);
+        if (parseStructured(store, SOURCE, {
+          kind: "tool_step", id: callId, step_id: callId, turn_id: ctx.intent,
+          session_id: sessionId, timestamp: at, status,
+        }, config, ctx)) accepted = true;
+      }
+      if (!calls.length && String(row.status || "").toUpperCase() === "DONE") {
+        const doneId = stepBase ? `${stepBase}:done` : undefined;
+        if (parseStructured(store, SOURCE, {
+          kind: "terminal", id: doneId, turn_id: ctx.intent,
+          session_id: sessionId, timestamp: at, status: "success", verified: true,
+        }, config, ctx)) accepted = true;
+      }
+      return accepted;
+    }
     const kind = row.kind ?? ({
       user_turn: "turn", tool_execution: "tool_step", completion: "terminal", execution_interval: "interval",
     })[row.type];
     return parseStructured(store, SOURCE, {
-      ...row, kind, id: row.event_id ?? row.id, session_id: row.session_id ?? row.conversation_id,
+      ...row, kind, id: row.event_id ?? row.id, session_id: sessionId, timestamp: at,
     }, config, ctx);
-  }, { include: (name) => /\.jsonl?$/i.test(name) && name !== "transcript_full.jsonl" });
+  }, { include: (name) => /\.jsonl?$/i.test(name) && name !== "transcript_full.jsonl", projection: 1 });
   return indexed || filesHealthy;
 }

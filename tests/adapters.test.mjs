@@ -424,3 +424,21 @@ test("collector plugin registry supports reversible register and dispose", () =>
   dispose();
   assert.deepEqual(reg.list(), []);
 });
+
+test("Antigravity brain transcript.jsonl USER_INPUT and PLANNER_RESPONSE work without SQLite", (t) => {
+  const fx = fixture(t);
+  fx.lines("sources/.gemini/antigravity/brain/conv-uuid-1/.system_generated/logs/transcript.jsonl", [
+    { step_index: 0, type: "USER_INPUT", status: "DONE", created_at: at(10, "09:00"), content: privateFixtureText },
+    { step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", created_at: at(10, "09:01"), tool_calls: [{ id: "tc-1" }, { id: "tc-2" }] },
+    { step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", created_at: at(10, "09:02"), tool_calls: [] },
+  ]);
+  const res = fx.scan({ persist: true, now: at(10, "10:00") });
+  const ag = res.snapshot.sources.find((s) => s.id === "antigravity");
+  assert.equal(ag.status, "active");
+  assert.equal(ag.session_count, 1);
+  assert.equal(res.snapshot.instruction_breakdown.human_direct, 1);
+  assert.equal(res.snapshot.rings.flow.completions, 1);
+  assert.equal(res.snapshot.rings.flow.evidence_level, "verified_terminal");
+  const persisted = fs.readFileSync(fx.file("state/watermark.json"), "utf8");
+  assert.equal(persisted.includes(privateFixtureText) || JSON.stringify(res.snapshot).includes(privateFixtureText), false);
+});

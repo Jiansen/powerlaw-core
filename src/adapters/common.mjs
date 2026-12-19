@@ -122,7 +122,7 @@ export function readMetadata(store, roots, parse, { include = (name) => /\.jsonl
       const rows = Array.isArray(row) ? row : Array.isArray(row?.events) ? row.events : [row];
       let accepted = false;
       for (const item of rows) {
-        if (item && typeof item === "object" && !Array.isArray(item) && parse(item, context)) accepted = true;
+        if (item && typeof item === "object" && !Array.isArray(item) && parse(item, context, file)) accepted = true;
       }
       return accepted || rows.length === 0;
     }, file.endsWith(".json"), projection);
